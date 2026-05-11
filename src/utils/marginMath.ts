@@ -54,7 +54,16 @@ export const calculateMarginStats = (inputs: MarginInputs) => {
   const spread = inputs.broker === 'Other' ? inputs.manualSpread : getBrokerSpread(inputs.broker, loanAmount);
   const grossRate = inputs.sofrRate + spread;
 
-  const triggerValue = loanAmount / (1 - inputs.maintenanceMargin / 100);
+  // Maintenance Margin by composition
+  // Index: 25%, Stocks: 30%, Bonds: 15%
+  const blendedMaintenance = (
+    (inputs.composition.indexFunds * 25) +
+    (inputs.composition.stocks * 30) +
+    (inputs.composition.bonds * 15)
+  ) / 100;
+
+  const maintenanceMarginToUse = inputs.maintenanceMargin || blendedMaintenance;
+  const triggerValue = loanAmount / (1 - maintenanceMarginToUse / 100);
   const crashToTrigger = ((inputs.portfolioValue - triggerValue) / inputs.portfolioValue) * 100;
 
   const niitRate = (inputs.filingStatus === 'Single' && inputs.magi > 200000) || (inputs.filingStatus === 'MFJ' && inputs.magi > 250000) ? 3.8 : 0;
@@ -86,7 +95,8 @@ export const calculateMarginStats = (inputs: MarginInputs) => {
     netSpread,
     verdict: netSpread > 2 ? 'Adds Value' : netSpread < 0 ? 'Destroys Value' : 'Borderline',
     safetyVerdict: crashToTrigger > 70 ? 'Conservative — Very Safe' : crashToTrigger < 50 ? 'Overleveraged' : 'Moderate — Monitor',
-    totalTaxRate
+    totalTaxRate,
+    blendedMaintenance
   };
 };
 
@@ -96,6 +106,7 @@ export const runCrashTests = (portfolioValue: number, triggerValue: number) => {
     { name: 'GFC 2008-09', drop: 57 },
     { name: 'Dot-com 2000-02', drop: 49 },
     { name: 'NASDAQ Dot-com', drop: 77 },
+    { name: 'Black Monday', drop: 22.6 }
   ].map(s => ({
     ...s,
     troughValue: portfolioValue * (1 - s.drop / 100),
@@ -107,25 +118,31 @@ export const runBBDProjections = (inputs: MarginInputs, years: number = 30) => {
   const stats = calculateMarginStats(inputs);
   const data = [];
   let bbdPortfolio = inputs.portfolioValue;
-  let bbdLoan = stats.loanAmount;
+  let bbdLoanNoPay = stats.loanAmount;
+  const bbdLoanWithPay = stats.loanAmount;
   let sellPortfolio = inputs.portfolioValue - stats.taxOnSelling;
 
   for (let y = 0; y <= years; y++) {
     data.push({
       year: y,
-      bbdValue: bbdPortfolio - bbdLoan,
+      bbdNetValue: bbdPortfolio - bbdLoanWithPay,
       sellValue: sellPortfolio,
-      portfolioOnly: bbdPortfolio,
-      loanBalance: bbdLoan
+      loanNoPay: bbdLoanNoPay,
+      loanWithPay: bbdLoanWithPay,
+      portfolioValue: bbdPortfolio
     });
     bbdPortfolio *= (1 + inputs.expectedReturn / 100);
     sellPortfolio *= (1 + inputs.expectedReturn / 100);
-    bbdLoan *= (1 + stats.grossRate / 100);
+    bbdLoanNoPay *= (1 + stats.grossRate / 100);
+    // bbdLoanWithPay stays flat if interest is paid
   }
+
+  const unrealizedGainEliminated = bbdPortfolio - inputs.costBasis;
+  const taxPermanentlyEliminated = unrealizedGainEliminated * stats.totalTaxRate;
 
   return {
     data,
-    taxPermanentlyEliminated: (bbdPortfolio - inputs.costBasis) * stats.totalTaxRate,
+    taxPermanentlyEliminated,
     projectedPortfolio: bbdPortfolio
   };
 };

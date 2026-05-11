@@ -1,5 +1,12 @@
 import React from 'react';
-export const TerminalInput: React.FC<any> = ({ label, suffix, prefix, ...props }) => (
+
+interface TerminalInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
+  label: string;
+  suffix?: string;
+  prefix?: string;
+}
+
+export const TerminalInput: React.FC<TerminalInputProps> = ({ label, suffix, prefix, ...props }) => (
   <div className="mb-4">
     <label className="terminal-label">{label}</label>
     <div className="relative flex items-center">

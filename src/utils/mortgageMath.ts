@@ -17,15 +17,6 @@ export interface MortgageInputs {
   otherDeductions: number;
 }
 
-export interface AmortizationRow {
-  month: number;
-  balance: number;
-  interest: number;
-  principal: number;
-  pmi: number;
-  totalPayment: number;
-}
-
 export const calculateMonthlyPayment = (principal: number, annualRate: number, termYears: number) => {
   const r = annualRate / 100 / 12;
   const n = termYears * 12;
@@ -66,7 +57,6 @@ export const calculateMortgageStats = (inputs: MortgageInputs) => {
 
   const ltv = (mortgageBalance / currentValue) * 100;
   const hasPMI = ltv > 80;
-  const annualPMI = hasPMI ? mortgageBalance * (pmiRate / 100) : 0;
   const effectiveRateWithPMI = afterTaxRate + (hasPMI ? pmiRate : 0);
 
   const targetBalance = currentValue * 0.8;
@@ -78,7 +68,7 @@ export const calculateMortgageStats = (inputs: MortgageInputs) => {
   }
 
   const realAfterTaxMortgageRate = (((1 + afterTaxRate / 100) / (1 + inflationRate / 100)) - 1) * 100;
-  const ageFactor = Math.floor((age - 35) / 5) * 0.5;
+  const ageFactor = Math.max(0, Math.floor((age - 35) / 5)) * 0.5;
   const greenThreshold = 3.5 - ageFactor;
   const redThreshold = 5.5 - ageFactor;
 
@@ -109,6 +99,9 @@ export const calculateMortgageStats = (inputs: MortgageInputs) => {
     splitMortgage = 80;
   }
 
+  // Compounding Callout
+  const compoundValue = (startAge: number) => Math.pow(1 + expectedReturn / 100, 65 - startAge);
+
   return {
     monthlyPayment,
     annualInterest,
@@ -118,14 +111,15 @@ export const calculateMortgageStats = (inputs: MortgageInputs) => {
     taxBenefitWarning,
     ltv,
     hasPMI,
-    annualPMI,
     effectiveRateWithPMI,
     extraToEliminatePMI,
     zone,
     zoneLabel,
     splitInvest,
     splitMortgage,
-    adjustedReturn
+    adjustedReturn,
+    compoundingUser: compoundValue(age),
+    compounding45: compoundValue(45)
   };
 };
 
@@ -138,21 +132,16 @@ export const runProjections = (inputs: MortgageInputs) => {
 
   let balanceA = inputs.mortgageBalance;
   const scheduleA = [];
-  let totalInterestA = 0;
   let payoffMonth = months;
 
   for (let m = 1; m <= months; m++) {
-    const interest = balanceA * monthlyRate;
+    const interest = Math.max(0, balanceA * monthlyRate);
     const principal = Math.min(balanceA, stats.monthlyPayment - interest + inputs.extraCash);
     balanceA -= principal;
-    totalInterestA += interest;
 
     scheduleA.push({
       month: m,
-      balance: balanceA,
-      interest: interest,
-      principal: principal,
-      totalInterest: totalInterestA
+      balance: Math.max(0, balanceA),
     });
 
     if (balanceA <= 0 && payoffMonth === months) {
@@ -164,11 +153,10 @@ export const runProjections = (inputs: MortgageInputs) => {
   const scheduleB = [];
   for (let m = 1; m <= months; m++) {
     portfolioB = (portfolioB + inputs.extraCash) * (1 + monthlyReturn);
-    const inflationAdjusted = portfolioB / Math.pow(1 + monthlyInflation, m);
     scheduleB.push({
       month: m,
       value: portfolioB,
-      realValue: inflationAdjusted
+      realValue: portfolioB / Math.pow(1 + monthlyInflation, m)
     });
   }
 
@@ -187,9 +175,9 @@ export const runProjections = (inputs: MortgageInputs) => {
     scheduleA,
     scheduleB,
     payoffMonth,
-    yearsSaved: (inputs.remainingTerm * 12 - payoffMonth) / 12,
+    yearsSaved: Math.max(0, (inputs.remainingTerm * 12 - payoffMonth) / 12),
     finalPortfolioValue: portfolioB,
-    finalRealPortfolioValue: scheduleB[months - 1].realValue,
+    finalRealPortfolioValue: scheduleB[months - 1]?.realValue || 0,
     crossoverMonth
   };
 };

@@ -1,5 +1,16 @@
 import React from 'react';
-export const TerminalSlider: React.FC<any> = ({ label, min, max, step = 1, value, onChange, suffix }) => (
+
+interface TerminalSliderProps {
+  label: string;
+  min: number;
+  max: number;
+  step?: number;
+  value: number;
+  onChange: (val: number) => void;
+  suffix?: string;
+}
+
+export const TerminalSlider: React.FC<TerminalSliderProps> = ({ label, min, max, step = 1, value, onChange, suffix }) => (
   <div className="mb-4">
     <div className="flex justify-between items-end mb-2">
       <label className="terminal-label mb-0">{label}</label>
